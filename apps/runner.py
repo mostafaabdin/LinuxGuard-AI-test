@@ -146,6 +146,7 @@ class GuardRunner:
             )
 
         sleep_sec = self._compute_sleep_interval(payload)
+        self._last_cycle_ts = time.time()
         return {
             "cycle": self._total_cycles,
             "ai_invoked": ai_invoked,

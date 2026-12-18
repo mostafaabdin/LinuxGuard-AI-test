@@ -56,6 +56,11 @@ def _extract_json_object(raw_text: str) -> Optional[Dict[str, str]]:
 
 
 _NUMBER_RE = re.compile(r"\d+(?:\.\d+)?")
+_SHELL_TOKEN_RE = re.compile(r"(^|\s)(--?[A-Za-z][\w-]*|/[A-Za-z][\w./-]*|~/[\w./-]+)")
+
+
+def _looks_like_commands(text: str) -> bool:
+    return bool(_SHELL_TOKEN_RE.search(text or ""))
 
 
 def _payload_numbers(payload):
@@ -368,10 +373,13 @@ def analyze_incident(
                 invented = _unsupported_numbers(structured["summary"], allowed_numbers)
                 invented += _unsupported_qualifiers(structured["summary"])
         if not invented:
+            action = structured["recommended_action"]
+            if not _looks_like_commands(action):
+                action = _build_fallback_analysis(observation, 0.0)["recommended_action"]
             elapsed_ms = (time.perf_counter() - start_time) * 1000.0
             return {
                 "summary": structured["summary"],
-                "recommended_action": structured["recommended_action"],
+                "recommended_action": action,
                 "model_name": target_model,
                 "mode": "ollama",
                 "latency_ms": round(elapsed_ms, 2),
