@@ -12,6 +12,7 @@ from backend.service import (
     analyze_if_needed,
     get_archive_records,
     get_current_observation,
+    get_health,
     get_runner_status,
     run_single_step,
 )
@@ -509,8 +510,8 @@ def dashboard() -> str:
 
 
 @app.get("/health")
-def health() -> dict[str, str]:
-    return {"status": "ok"}
+def health() -> dict:
+    return get_health()
 
 
 @app.get("/observe", response_model=ObserveResponse)

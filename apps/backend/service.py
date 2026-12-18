@@ -36,7 +36,7 @@ def _get_shared_runner() -> Any:
         runner_mod = import_module("runner")
         runner_cls = getattr(runner_mod, "GuardRunner", None)
         if callable(runner_cls):
-            _SHARED_RUNNER = runner_cls(cooldown_sec=0.0)
+            _SHARED_RUNNER = runner_cls()
     return _SHARED_RUNNER
 
 
@@ -53,6 +53,10 @@ def _build_obs_cache_key(obs: dict[str, Any], severity: str, sources: list[str])
 
 
 def get_current_observation() -> dict[str, Any]:
+    runner = _get_shared_runner()
+    observer = getattr(runner, "observer", None)
+    if callable(getattr(observer, "run_once", None)):
+        return observer.run_once()
     return observe_once()
 
 
@@ -161,8 +165,9 @@ def run_single_step() -> dict[str, Any]:
     step_res = runner.step()
     payload = step_res.get("payload") if isinstance(step_res.get("payload"), dict) else {}
     ai_report = step_res.get("ai_report") if isinstance(step_res.get("ai_report"), dict) else None
+    ai_suppressed = step_res.get("ai_suppressed")
 
-    if ai_report is None:
+    if ai_report is None and not ai_suppressed:
         ai_report = analyze_if_needed(payload)
 
     return {
@@ -170,6 +175,7 @@ def run_single_step() -> dict[str, Any]:
         "note": "Executed coordinated GuardRunner step (observe -> AI -> archive).",
         "cycle": step_res.get("cycle"),
         "ai_invoked": bool(step_res.get("ai_invoked", False)),
+        "ai_suppressed": ai_suppressed,
         "archived_path": step_res.get("archived_path"),
         "payload": payload,
         "ai_report": ai_report,
@@ -206,6 +212,27 @@ def get_archive_records(limit: int = 20) -> dict[str, Any]:
         "count": 0,
         "items": [],
         "note": "archive_manager imported cleanly; no read helper function matched yet.",
+    }
+
+
+def get_health() -> dict[str, Any]:
+    runner = _get_shared_runner()
+    if runner is None:
+        return {
+            "status": "ok",
+            "severity": "normal",
+            "running": False,
+            "total_cycles": 0,
+            "last_cycle_at": None,
+        }
+
+    last_ts = float(getattr(runner, "_last_cycle_ts", 0.0) or 0.0)
+    return {
+        "status": "ok",
+        "severity": str(getattr(runner, "_last_severity", "normal")),
+        "running": bool(getattr(runner, "_running", False)),
+        "total_cycles": int(getattr(runner, "_total_cycles", 0) or 0),
+        "last_cycle_at": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(last_ts)) if last_ts else None,
     }
 
 

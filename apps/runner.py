@@ -16,6 +16,7 @@ if str(OBSERVATOR_DIR) not in sys.path:
 
 from ai_analyzer import analyze_incident
 from archive_manager import DEFAULT_ARCHIVE_DIR, save_incident_report
+from config import count, num
 from final_obs import FinalObserver
 
 
@@ -25,6 +26,10 @@ logging.basicConfig(
 )
 logger = logging.getLogger("runner")
 
+DEDUP_COOLDOWN_SEC = num("AI_DEDUP_COOLDOWN_SEC", 300)
+RATE_LIMIT_MAX = count("AI_RATE_LIMIT_MAX", 10)
+RATE_LIMIT_WINDOW_SEC = num("AI_RATE_LIMIT_WINDOW_SEC", 60)
+
 
 class GuardRunner:
     def __init__(
@@ -33,7 +38,7 @@ class GuardRunner:
         normal_interval_sec: float = 4.0,
         calm_interval_sec: float = 8.0,
         calm_cycles_threshold: int = 3,
-        cooldown_sec: float = 60.0,
+        cooldown_sec: float = DEDUP_COOLDOWN_SEC,
         on_ai_trigger: Callable[[dict[str, Any]], Any] | None = None,
         archive_root: Path = DEFAULT_ARCHIVE_DIR,
     ) -> None:
@@ -42,14 +47,19 @@ class GuardRunner:
         self.calm_interval_sec = calm_interval_sec
         self.calm_cycles_threshold = calm_cycles_threshold
         self.cooldown_sec = cooldown_sec
+        self.rate_limit_max = RATE_LIMIT_MAX
+        self.rate_limit_window_sec = RATE_LIMIT_WINDOW_SEC
         self.on_ai_trigger = on_ai_trigger if on_ai_trigger is not None else analyze_incident
         self.archive_root = archive_root
 
         self._calm_streak = 0
-        self._last_signature: tuple[str, tuple[str, ...]] | None = None
-        self._last_ai_call_ts: float = 0.0
+        self._last_ai_by_sig = {}
+        self._ai_call_times = []
         self._total_cycles = 0
         self._total_ai_calls = 0
+        self._last_cycle_ts = 0.0
+        self._last_severity = "normal"
+        self._running = False
 
     @staticmethod
     def _make_signature(payload: dict[str, Any]) -> tuple[str, tuple[str, ...]]:
@@ -71,37 +81,46 @@ class GuardRunner:
             return self.calm_interval_sec
         return self.normal_interval_sec
 
-    def _should_invoke_ai_now(self, payload: dict[str, Any], now_ts: float) -> bool:
-        if not payload.get("should_call_ai"):
-            return False
+    def _suppress_reason(self, sig, now_ts):
+        self._last_ai_by_sig = {
+            key: ts for key, ts in self._last_ai_by_sig.items() if now_ts - ts < self.cooldown_sec
+        }
+        self._ai_call_times = [ts for ts in self._ai_call_times if now_ts - ts < self.rate_limit_window_sec]
 
-        sig = self._make_signature(payload)
-        elapsed = now_ts - self._last_ai_call_ts
-
-        if sig == self._last_signature and elapsed < self.cooldown_sec:
-            return False
-
-        return True
+        if sig in self._last_ai_by_sig:
+            return "dedup"
+        if len(self._ai_call_times) >= self.rate_limit_max:
+            return "rate_limit"
+        return None
 
     def step(self) -> dict[str, Any]:
         self._total_cycles += 1
         payload = self.observer.run_once()
         now_ts = time.time()
+        self._last_cycle_ts = now_ts
+        self._last_severity = str(payload.get("severity", "normal"))
         sig = self._make_signature(payload)
-
-        if sig == ("normal", ()):
-            self._last_signature = None
 
         ai_invoked = False
         ai_report: Any = None
         archived_path: Path | None = None
+        ai_suppressed = None
 
         if payload.get("should_call_ai"):
-            if self._should_invoke_ai_now(payload, now_ts):
+            ai_suppressed = self._suppress_reason(sig, now_ts)
+            if ai_suppressed:
+                logger.info(
+                    "cycle=%d | ai suppressed (%s) | sev=%s | sources=%s",
+                    self._total_cycles,
+                    ai_suppressed,
+                    payload.get("severity"),
+                    payload.get("triggered_sources"),
+                )
+            else:
                 ai_invoked = True
                 self._total_ai_calls += 1
-                self._last_signature = sig
-                self._last_ai_call_ts = now_ts
+                self._last_ai_by_sig[sig] = now_ts
+                self._ai_call_times.append(now_ts)
 
                 ai_report = self.on_ai_trigger(payload) if callable(self.on_ai_trigger) else None
                 archived_path = save_incident_report(
@@ -117,15 +136,6 @@ class GuardRunner:
                     ai_report.get("mode") if isinstance(ai_report, dict) else "n/a",
                     archived_path.name,
                 )
-            else:
-                remaining = max(0.0, round(self.cooldown_sec - (now_ts - self._last_ai_call_ts), 1))
-                logger.info(
-                    "cycle=%d | ai=True (cooldown active: %.1fs left) | sev=%s | sources=%s",
-                    self._total_cycles,
-                    remaining,
-                    payload.get("severity"),
-                    payload.get("triggered_sources"),
-                )
         else:
             logger.info(
                 "cycle=%d | ai=False | sev=%s | sources=%s | calm_streak=%d",
@@ -139,6 +149,7 @@ class GuardRunner:
         return {
             "cycle": self._total_cycles,
             "ai_invoked": ai_invoked,
+            "ai_suppressed": ai_suppressed,
             "ai_report": ai_report,
             "archived_path": str(archived_path) if archived_path else None,
             "sleep_sec": sleep_sec,
@@ -147,6 +158,7 @@ class GuardRunner:
 
     def run_forever(self) -> None:
         logger.info("GuardRunner started. Press Ctrl+C to stop.")
+        self._running = True
         try:
             while True:
                 try:
@@ -161,6 +173,8 @@ class GuardRunner:
                 self._total_cycles,
                 self._total_ai_calls,
             )
+        finally:
+            self._running = False
 
 
 if __name__ == "__main__":
