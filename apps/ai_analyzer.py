@@ -19,6 +19,7 @@ SYSTEM_PROMPT = (
     "(1) 'streak' means consecutive monitoring/observation cycles (NOT days, hours, or minutes). Never write 'days' for a streak count. "
     "(2) Never confuse 'cpu_percent' (CPU usage) with 'memory_percent' or 'memory_mb' (RAM usage). Only call a process 'high CPU' if its own cpu_percent in snapshot.processes is actually high. "
     "(3) NEVER suggest writing directly to /sys or /proc pseudo-filesystems or inventing numbers, file paths, services, processes, or root causes absent from the input. "
+    "(4) NUMBERS: allowed_numbers lists the only numbers you may write. Never estimate, extrapolate, round, average, count or invent a number: no count of cycles, no duration, no percentage, no size, no number of processes and no number of log entries. If you do not have the figure, say it in words without a number ('a sustained streak', 'several cycles', 'no matched log lines'). Never state how many monitoring cycles have run in total unless allowed_numbers gives it. Inside recommended_action a number may only be a command argument such as '-n 20'. "
     "Prefer safe diagnostic/remediation commands (ps, free, df, systemctl, journalctl, dmesg). "
     "Respond strictly as a valid JSON object with two string keys: "
     '"summary" (1-2 concise technical sentences citing exact metrics, service states, process metrics, or log matches from input) and '
@@ -54,6 +55,118 @@ def _extract_json_object(raw_text: str) -> Optional[Dict[str, str]]:
     return None
 
 
+_NUMBER_RE = re.compile(r"\d+(?:\.\d+)?")
+
+
+def _payload_numbers(payload):
+    numbers = set()
+    for token in _NUMBER_RE.findall(json.dumps(payload, ensure_ascii=False, default=str)):
+        numbers.add(float(token))
+    return numbers
+
+
+_DURATION_RE = re.compile(
+    r"\d+\s*[-\s]\s*(?:day|days|hour|hours|minute|minutes|week|weeks|month|months)\b",
+    re.IGNORECASE,
+)
+
+
+def _unsupported_qualifiers(text):
+    return [match.group(0) for match in _DURATION_RE.finditer(text or "")]
+
+
+def _unsupported_numbers(text, allowed):
+    bad = []
+    for token in _NUMBER_RE.findall(text or ""):
+        value = float(token)
+        if any(abs(value - allowed_value) < 0.000001 for allowed_value in allowed):
+            continue
+        if token not in bad:
+            bad.append(token)
+    return bad
+
+
+def _allowed_numbers_block(payload):
+    lines = []
+    lines.append(f"severity = {payload.get('severity')}")
+    sources = payload.get("triggered_sources") or []
+    lines.append("triggered_sources = " + (", ".join(str(s) for s in sources) if sources else "none"))
+
+    evidence = payload.get("evidence") if isinstance(payload.get("evidence"), dict) else {}
+    for source in ("cpu", "ram", "disk", "service", "logs"):
+        item = evidence.get(source)
+        if not isinstance(item, dict):
+            continue
+        if item.get("value") is not None:
+            lines.append(f"{source} value = {item.get('value')} percent")
+        if item.get("streak") is not None:
+            lines.append(f"{source} streak = {item.get('streak')} consecutive observation cycles")
+        if item.get("severity"):
+            lines.append(f"{source} severity = {item.get('severity')}")
+        if item.get("matched_count") is not None:
+            lines.append(f"{source} matched log lines = {item.get('matched_count')}")
+    if evidence.get("processes_count") is not None:
+        lines.append(f"processes sampled = {evidence.get('processes_count')}")
+
+    snapshot = payload.get("snapshot") if isinstance(payload.get("snapshot"), dict) else {}
+    metrics = snapshot.get("metrics") if isinstance(snapshot.get("metrics"), dict) else {}
+    for key in metrics:
+        value = metrics.get(key)
+        if isinstance(value, bool) or value is None:
+            continue
+        if isinstance(value, (int, float)):
+            lines.append(f"metric {key} = {value}")
+
+    processes = snapshot.get("processes") if isinstance(snapshot.get("processes"), list) else []
+    lines.append(f"processes listed in snapshot = {len(processes)}")
+    for proc in processes:
+        if not isinstance(proc, dict):
+            continue
+        lines.append(
+            f"process {proc.get('name')} = pid {proc.get('pid')}, cpu_percent {proc.get('cpu_percent')}, "
+            f"memory_percent {proc.get('memory_percent')}, memory_mb {proc.get('memory_mb')}"
+        )
+
+    if snapshot.get("collected_at"):
+        lines.append(f"collected_at = {snapshot.get('collected_at')}")
+
+    lines.append("no other number is available")
+    return "\n".join(f"- {line}" for line in lines)
+
+
+def _request_diagnosis(prompt, target_model, target_url, target_timeout):
+    request_body = json.dumps(
+        {
+            "model": target_model,
+            "system": SYSTEM_PROMPT,
+            "prompt": prompt,
+            "stream": False,
+            "format": "json",
+            "keep_alive": "15m",
+            "options": {
+                "temperature": 0.1,
+                "num_predict": 220,
+            },
+        }
+    ).encode("utf-8")
+
+    req = urllib.request.Request(
+        target_url,
+        data=request_body,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+
+    try:
+        with urllib.request.urlopen(req, timeout=target_timeout) as resp:
+            raw_body = resp.read().decode("utf-8")
+            parsed_resp = json.loads(raw_body)
+            model_text = str(parsed_resp.get("response", "")).strip()
+            return _extract_json_object(model_text)
+    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, OSError, ValueError):
+        return None
+
+
 def _sanitize_diagnosis(structured: Dict[str, str], observation: Dict[str, Any]) -> Dict[str, str]:
     summary = structured["summary"]
     action = structured["recommended_action"]
@@ -61,6 +174,12 @@ def _sanitize_diagnosis(structured: Dict[str, str], observation: Dict[str, Any])
     summary = re.sub(
         r"\b(streak(?:\s+of)?\s+\d+)\s+days?\b",
         r"\1 consecutive cycles",
+        summary,
+        flags=re.IGNORECASE,
+    )
+    summary = re.sub(
+        r"\b(\d+)\s*[-\s]\s*days?\s*[-\s]\s*streak\b",
+        r"\1-cycle streak",
         summary,
         flags=re.IGNORECASE,
     )
@@ -217,53 +336,46 @@ def analyze_incident(
         "snapshot": _compact_snapshot(observation.get("snapshot", {})),
     }
 
+    allowed_block = _allowed_numbers_block(compact_payload)
+    allowed_numbers = _payload_numbers(compact_payload)
+    allowed_numbers.update(float(token) for token in _NUMBER_RE.findall(allowed_block))
+
     user_prompt = (
         "Act as an Ubuntu System Administrator. Analyze this telemetry strictly from JSON and give exact CLI commands. "
         "Note: 'streak' is consecutive observation cycles, NOT days.\n"
-        f"{json.dumps(compact_payload, ensure_ascii=False, default=str)}"
+        "allowed_numbers lists every number you may write. Any other number is forbidden.\n"
+        f"allowed_numbers:\n{allowed_block}\n"
+        f"telemetry:\n{json.dumps(compact_payload, ensure_ascii=False, default=str)}"
     )
 
-    request_body = json.dumps(
-        {
-            "model": target_model,
-            "system": SYSTEM_PROMPT,
-            "prompt": user_prompt,
-            "stream": False,
-            "format": "json",
-            "keep_alive": "15m",
-            "options": {
-                "temperature": 0.1,
-                "num_predict": 220,
-            },
-        }
-    ).encode("utf-8")
-
-    req = urllib.request.Request(
-        target_url,
-        data=request_body,
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
-
-    try:
-        with urllib.request.urlopen(req, timeout=target_timeout) as resp:
-            raw_body = resp.read().decode("utf-8")
-            parsed_resp = json.loads(raw_body)
-            model_text = str(parsed_resp.get("response", "")).strip()
-            structured = _extract_json_object(model_text)
-
+    structured = _request_diagnosis(user_prompt, target_model, target_url, target_timeout)
+    if structured and structured["summary"] and structured["recommended_action"]:
+        structured = _sanitize_diagnosis(structured, observation)
+        invented = _unsupported_numbers(structured["summary"], allowed_numbers)
+        invented += _unsupported_qualifiers(structured["summary"])
+        if invented:
+            retry_prompt = (
+                user_prompt
+                + "\nYour previous summary used numbers or time units that are not in allowed_numbers: "
+                + ", ".join(invented)
+                + ". Rewrite the JSON and use only numbers from allowed_numbers. If you have no figure, say it in words.\n"
+                + "previous answer:\n"
+                + json.dumps(structured, ensure_ascii=False)
+            )
+            retried = _request_diagnosis(retry_prompt, target_model, target_url, target_timeout)
+            if retried and retried["summary"] and retried["recommended_action"]:
+                structured = _sanitize_diagnosis(retried, observation)
+                invented = _unsupported_numbers(structured["summary"], allowed_numbers)
+                invented += _unsupported_qualifiers(structured["summary"])
+        if not invented:
             elapsed_ms = (time.perf_counter() - start_time) * 1000.0
-            if structured and structured["summary"] and structured["recommended_action"]:
-                cleaned = _sanitize_diagnosis(structured, observation)
-                return {
-                    "summary": cleaned["summary"],
-                    "recommended_action": cleaned["recommended_action"],
-                    "model_name": target_model,
-                    "mode": "ollama",
-                    "latency_ms": round(elapsed_ms, 2),
-                }
-    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, OSError, ValueError):
-        pass
+            return {
+                "summary": structured["summary"],
+                "recommended_action": structured["recommended_action"],
+                "model_name": target_model,
+                "mode": "ollama",
+                "latency_ms": round(elapsed_ms, 2),
+            }
 
     elapsed_ms = (time.perf_counter() - start_time) * 1000.0
     return _build_fallback_analysis(observation, elapsed_ms)
