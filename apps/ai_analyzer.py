@@ -20,6 +20,7 @@ SYSTEM_PROMPT = (
     "(2) Never confuse 'cpu_percent' (CPU usage) with 'memory_percent' or 'memory_mb' (RAM usage). Only call a process 'high CPU' if its own cpu_percent in snapshot.processes is actually high. "
     "(3) NEVER suggest writing directly to /sys or /proc pseudo-filesystems or inventing numbers, file paths, services, processes, or root causes absent from the input. "
     "(4) NUMBERS: allowed_numbers lists the only numbers you may write. Never estimate, extrapolate, round, average, count or invent a number: no count of cycles, no duration, no percentage, no size, no number of processes and no number of log entries. If you do not have the figure, say it in words without a number ('a sustained streak', 'several cycles', 'no matched log lines'). Never state how many monitoring cycles have run in total unless allowed_numbers gives it. Inside recommended_action a number may only be a command argument such as '-n 20'. "
+    "(5) PROCESSES: snapshot.processes lists the processes that were sampled. If that list is not empty, never write that there are no processes, no process data, or that processes are not listed; if you mention processes, cite their names and their own numbers from that list. "
     "Prefer safe diagnostic/remediation commands (ps, free, df, systemctl, journalctl, dmesg). "
     "Respond strictly as a valid JSON object with two string keys: "
     '"summary" (1-2 concise technical sentences citing exact metrics, service states, process metrics, or log matches from input) and '
@@ -78,6 +79,47 @@ _DURATION_RE = re.compile(
 
 def _unsupported_qualifiers(text):
     return [match.group(0) for match in _DURATION_RE.finditer(text or "")]
+
+
+_PROCESS_DENIAL_RES = (
+    re.compile(r"\b(?:there\s+(?:are|is)\s+)?no\s+(?:other\s+)?process(?:es)?\b", re.IGNORECASE),
+    re.compile(r"\bno\b[^.;]{0,50}\bprocess(?:es)?\s+(?:listed|provided|available|present|sampled|in\s+the\s+snapshot)\b", re.IGNORECASE),
+    re.compile(r"\bprocess(?:es)?\s+(?:data|information|details|list|metrics)\b[^.;]{0,30}\b(?:not\s+(?:listed|provided|available|present|included)|empty|missing|absent)\b", re.IGNORECASE),
+    re.compile(r"\bprocess\s+list\s+is\s+(?:empty|missing)\b", re.IGNORECASE),
+)
+
+
+def _payload_processes(observation):
+    snapshot = observation.get("snapshot") if isinstance(observation.get("snapshot"), dict) else {}
+    procs = snapshot.get("processes")
+    if not isinstance(procs, list):
+        return []
+    return [p for p in procs if isinstance(p, dict) and p.get("name")]
+
+
+def _process_list_text(procs):
+    bits = []
+    for p in procs[:3]:
+        bits.append(
+            f"{p.get('name')} (pid {p.get('pid')}, cpu {p.get('cpu_percent')}%, mem {p.get('memory_mb')} MB)"
+        )
+    return "; ".join(bits)
+
+
+def _claims_no_processes(text):
+    for rx in _PROCESS_DENIAL_RES:
+        if rx.search(text or ""):
+            return True
+    return False
+
+
+def _drop_process_denial(summary, procs):
+    parts = [p for p in re.split(r"(?<=[.!?])\s+", summary or "") if p.strip()]
+    kept = [p for p in parts if not _claims_no_processes(p)]
+    out = " ".join(kept).strip()
+    if not out:
+        return "Processes in the snapshot: " + _process_list_text(procs) + "."
+    return out
 
 
 def _unsupported_numbers(text, allowed):
@@ -358,13 +400,27 @@ def analyze_incident(
         structured = _sanitize_diagnosis(structured, observation)
         invented = _unsupported_numbers(structured["summary"], allowed_numbers)
         invented += _unsupported_qualifiers(structured["summary"])
+        processes = _payload_processes(observation)
+        denied = bool(processes) and _claims_no_processes(structured["summary"])
+        problems = []
         if invented:
+            problems.append(
+                "Your previous summary used numbers or time units that are not in allowed_numbers: "
+                + ", ".join(invented)
+                + ". Rewrite the JSON and use only numbers from allowed_numbers. If you have no figure, say it in words."
+            )
+        if denied:
+            problems.append(
+                "Your previous summary said the snapshot has no processes, but snapshot.processes lists "
+                + _process_list_text(processes)
+                + ". Do not claim the process list is empty; cite those processes or leave processes out."
+            )
+        if problems:
             retry_prompt = (
                 user_prompt
-                + "\nYour previous summary used numbers or time units that are not in allowed_numbers: "
-                + ", ".join(invented)
-                + ". Rewrite the JSON and use only numbers from allowed_numbers. If you have no figure, say it in words.\n"
-                + "previous answer:\n"
+                + "\n"
+                + " ".join(problems)
+                + "\nprevious answer:\n"
                 + json.dumps(structured, ensure_ascii=False)
             )
             retried = _request_diagnosis(retry_prompt, target_model, target_url, target_timeout)
@@ -372,6 +428,8 @@ def analyze_incident(
                 structured = _sanitize_diagnosis(retried, observation)
                 invented = _unsupported_numbers(structured["summary"], allowed_numbers)
                 invented += _unsupported_qualifiers(structured["summary"])
+        if processes and _claims_no_processes(structured["summary"]):
+            structured["summary"] = _drop_process_denial(structured["summary"], processes)
         if not invented:
             action = structured["recommended_action"]
             if not _looks_like_commands(action):
