@@ -12,6 +12,7 @@ from backend.service import (
     analyze_if_needed,
     get_archive_records,
     get_current_observation,
+    get_health,
     get_runner_status,
     run_single_step,
 )
@@ -407,7 +408,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     var stepInFlight = false;
     var lastAutoSignature = "";
     var lastAutoTriggeredAt = 0;
-    var AUTO_RECALL_COOLDOWN_MS = 20000;
+    var AUTO_RECALL_COOLDOWN_MS = 300000;
 
     function showPage(name) {
       var pages = ["system", "ai", "archive"];
@@ -545,7 +546,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
 
       var banner = document.getElementById("auto-alert-banner");
       var bannerText = document.getElementById("auto-alert-text");
-      if (isAuto && ai.triggered) {
+      if (isAuto) {
         bannerText.innerText = "تحليل تلقائي جديد (" + entry.severity + ") على [" + (entry.sources.join(", ") || "none") + "] — التقرير: " + reportName;
         banner.classList.add("show");
       }
@@ -609,6 +610,16 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
       return (obs.severity || "normal") + "|" + srcs;
     }
 
+    async function syncCooldownWindow() {
+      try {
+        var res = await fetch("/health");
+        var h = await res.json();
+        if (h.dedup_cooldown_sec) {
+          AUTO_RECALL_COOLDOWN_MS = Number(h.dedup_cooldown_sec) * 1000;
+        }
+      } catch (err) {}
+    }
+
     async function executeRunnerStep(isAuto, switchToAiTab) {
       if (stepInFlight) return;
       stepInFlight = true;
@@ -623,7 +634,11 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
         var res = await fetch("/runner/step", { method: "POST" });
         var data = await res.json();
         if (data.payload) renderSystem(data.payload);
-        if (data.ai_report) recordAiResult(data.ai_report, data.archived_path, isAuto, data.payload);
+        if (data.ai_report) {
+          recordAiResult(data.ai_report, data.archived_path, isAuto, data.payload);
+        } else if (data.ai_suppressed && !isAuto) {
+          document.getElementById("ai-summary").innerText = "التحليل ما اتعادش: نفس التنبيه اتحلل قبل شوية ولسه في فترة التهدئة، فمفيش تحليل جديد دلوقتي.";
+        }
         await loadArchive(data.archived_path);
         await loadRunnerStatus();
         if (switchToAiTab) {
@@ -687,6 +702,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     pollLive();
     loadArchive();
     loadRunnerStatus();
+    syncCooldownWindow();
     updateLiveTimer();
   </script>
 </body>
@@ -700,8 +716,8 @@ def dashboard() -> str:
 
 
 @app.get("/health")
-def health() -> dict[str, str]:
-    return {"status": "ok"}
+def health() -> dict:
+    return get_health()
 
 
 @app.get("/observe", response_model=ObserveResponse)

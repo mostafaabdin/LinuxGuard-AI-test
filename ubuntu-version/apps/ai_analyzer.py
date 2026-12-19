@@ -186,6 +186,12 @@ def _sanitize_diagnosis(structured: Dict[str, str], observation: Dict[str, Any])
         flags=re.IGNORECASE,
     )
     summary = re.sub(
+        r"\b(\d+)\s*[-\s]\s*days?\s*[-\s]\s*streak\b",
+        r"\1-cycle streak",
+        summary,
+        flags=re.IGNORECASE,
+    )
+    summary = re.sub(
         r"\b(\d+)\s+days?\s+streak\b",
         r"\1-cycle streak",
         summary,

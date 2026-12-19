@@ -26,6 +26,7 @@ _AI_CACHE: dict[str, Any] = {
     "result": None,
 }
 AI_CACHE_TTL_SEC = 60.0
+RUNNING_RECENT_SEC = 60.0
 
 _SHARED_RUNNER: Any = None
 
@@ -36,7 +37,7 @@ def _get_shared_runner() -> Any:
         runner_mod = import_module("runner")
         runner_cls = getattr(runner_mod, "GuardRunner", None)
         if callable(runner_cls):
-            _SHARED_RUNNER = runner_cls(cooldown_sec=0.0)
+            _SHARED_RUNNER = runner_cls()
     return _SHARED_RUNNER
 
 
@@ -209,6 +210,31 @@ def get_archive_records(limit: int = 20) -> dict[str, Any]:
         "count": 0,
         "items": [],
         "note": "archive_manager imported cleanly; no read helper function matched yet.",
+    }
+
+
+def get_health():
+    runner = _get_shared_runner()
+    if runner is None:
+        return {
+            "status": "ok",
+            "severity": "normal",
+            "running": False,
+            "total_cycles": 0,
+            "last_cycle_at": None,
+            "dedup_cooldown_sec": None,
+        }
+
+    last_ts = float(getattr(runner, "_last_cycle_ts", 0.0) or 0.0)
+    loop_up = bool(getattr(runner, "_running", False))
+    cycle_recent = last_ts > 0.0 and (time.time() - last_ts) <= RUNNING_RECENT_SEC
+    return {
+        "status": "ok",
+        "severity": str(getattr(runner, "_last_severity", "normal")),
+        "running": loop_up or cycle_recent,
+        "total_cycles": int(getattr(runner, "_total_cycles", 0) or 0),
+        "last_cycle_at": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(last_ts)) if last_ts else None,
+        "dedup_cooldown_sec": float(getattr(runner, "cooldown_sec", 0.0) or 0.0),
     }
 
 
