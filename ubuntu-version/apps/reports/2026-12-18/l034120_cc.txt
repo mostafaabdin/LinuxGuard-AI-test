@@ -1,0 +1,102 @@
+======================================================================
+UBUNTU GUARD - INCIDENT ARCHIVE REPORT
+======================================================================
+Recorded At       : 2026-12-18 03:41:20
+Should Call AI    : True
+Severity          : critical
+Triggered Sources : cpu, disk
+
+----------------------------------------------------------------------
+EVIDENCE SUMMARY
+----------------------------------------------------------------------
+{
+  "cpu": {
+    "value": 93.8,
+    "severity": "critical",
+    "streak": 4,
+    "triggered": true
+  },
+  "ram": {
+    "value": 95.1,
+    "severity": "critical",
+    "streak": 2,
+    "triggered": false
+  },
+  "disk": {
+    "value": 94.5,
+    "severity": "critical",
+    "streak": 2,
+    "triggered": true
+  },
+  "service": {
+    "is_down": false,
+    "severity": "ignored",
+    "streak": 0,
+    "triggered": false,
+    "info": {
+      "service": "nginx",
+      "status": "ignored",
+      "is_running": true
+    }
+  },
+  "logs": {
+    "matched_count": 0,
+    "matches": [],
+    "severity": "normal",
+    "streak": 0,
+    "triggered": false
+  },
+  "processes_count": 2
+}
+
+----------------------------------------------------------------------
+SYSTEM SNAPSHOT
+----------------------------------------------------------------------
+{
+  "collected_at": "2026-12-18 03:40:39",
+  "metrics": {
+    "hostname": "DESKTOP-HPJNIBA",
+    "cpu_percent": 93.8,
+    "ram_percent": 95.1,
+    "ram_total": 7808.76,
+    "ram_available": 4952.36,
+    "disk_percent": 94.5,
+    "disk_total": 1006.85,
+    "disk_free": 949.62
+  },
+  "processes": [
+    {
+      "pid": 930,
+      "name": "heavy-batch",
+      "cpu_percent": 76.0,
+      "memory_percent": 61.0,
+      "memory_mb": 4760.0
+    },
+    {
+      "pid": 931,
+      "name": "io-flusher",
+      "cpu_percent": 17.0,
+      "memory_percent": 14.0,
+      "memory_mb": 1090.0
+    }
+  ],
+  "logs": [
+    "2026-12-18T03:31:15Z kernel: simultaneous cpu, ram, and disk saturation"
+  ],
+  "service_info": {
+    "service": "nginx",
+    "status": "ignored",
+    "is_running": true
+  }
+}
+
+----------------------------------------------------------------------
+AI ANALYSIS REPORT
+----------------------------------------------------------------------
+Summary            : The system is experiencing critical CPU (93.8%) and RAM (95.1%) usage, with a 2-day streak of critical disk usage (94.5%). No services are currently down, but logs indicate simultaneous saturation of CPU, RAM, and disk resources.
+Recommended Action : sudo systemctl status nginx; sudo systemctl restart nginx; sudo systemctl status heavy-batch; sudo systemctl restart heavy-batch; sudo systemctl status io-flusher; sudo systemctl restart io-flusher; sudo systemctl status networking; sudo systemctl restart networking; sudo systemctl status ufw; sudo ufw disable; sudo systemctl status docker; sudo systemctl restart docker; sudo systemctl status firewalld; sudo systemctl restart firewalld; sudo systemctl status chronyd; sudo systemctl restart chronyd
+Model Name         : qwen2.5:3b
+Mode               : ollama
+Accuracy (%)       : 92.0
+Latency (ms)       : 40691.9
+======================================================================

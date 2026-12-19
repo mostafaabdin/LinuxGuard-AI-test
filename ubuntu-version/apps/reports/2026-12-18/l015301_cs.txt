@@ -1,0 +1,145 @@
+======================================================================
+UBUNTU GUARD - INCIDENT ARCHIVE REPORT
+======================================================================
+Recorded At       : 2026-12-18 01:53:01
+Should Call AI    : True
+Severity          : critical
+Triggered Sources : service
+
+----------------------------------------------------------------------
+EVIDENCE SUMMARY
+----------------------------------------------------------------------
+{
+  "cpu": {
+    "value": 0.0,
+    "severity": "normal",
+    "streak": 0,
+    "triggered": false
+  },
+  "ram": {
+    "value": 34.5,
+    "severity": "normal",
+    "streak": 0,
+    "triggered": false
+  },
+  "disk": {
+    "value": 0.6,
+    "severity": "normal",
+    "streak": 0,
+    "triggered": false
+  },
+  "service": {
+    "is_down": true,
+    "severity": "critical",
+    "streak": 3,
+    "triggered": true,
+    "info": {
+      "service": "nginx",
+      "status": "inactive",
+      "is_running": false
+    }
+  },
+  "logs": {
+    "matched_count": 0,
+    "matches": [],
+    "severity": "normal",
+    "streak": 0,
+    "triggered": false
+  },
+  "processes_count": 5
+}
+
+----------------------------------------------------------------------
+SYSTEM SNAPSHOT
+----------------------------------------------------------------------
+{
+  "metrics": {
+    "timestamp": "2026-12-17T23:52:35.345405+00:00",
+    "hostname": "DESKTOP-HPJNIBA",
+    "cpu_usage": 0.0,
+    "ram_usage": 34.5,
+    "ram_total": 7808.76,
+    "ram_available": 5111.9,
+    "disk_usage": 0.6,
+    "disk_total": 1006.85,
+    "disk_free": 949.62,
+    "cpu_percent": 0.0,
+    "ram_percent": 34.5,
+    "disk_percent": 0.6
+  },
+  "processes": [
+    {
+      "pid": 1,
+      "name": "init(Ubuntu-24.",
+      "cpu_percent": 0.0,
+      "memory_percent": 0.03441648549655285,
+      "memory_mb": 2.69
+    },
+    {
+      "pid": 6,
+      "name": "init",
+      "cpu_percent": 0.0,
+      "memory_percent": 0.028713753888112405,
+      "memory_mb": 2.24
+    },
+    {
+      "pid": 9,
+      "name": "SessionLeader",
+      "cpu_percent": 0.0,
+      "memory_percent": 0.01865893763112531,
+      "memory_mb": 1.46
+    },
+    {
+      "pid": 10,
+      "name": "Relay(11)",
+      "cpu_percent": 0.0,
+      "memory_percent": 0.020409776282839482,
+      "memory_mb": 1.59
+    },
+    {
+      "pid": 11,
+      "name": "bash",
+      "cpu_percent": 0.0,
+      "memory_percent": 0.08343996774454963,
+      "memory_mb": 6.52
+    }
+  ],
+  "logs": [
+    "2026-11-20T00:44:13+02:00 DESKTOP-HPJNIBA kernel: misc dxg: dxgk: dxgkio_query_adapter_info: Ioctl failed: -22",
+    "2026-11-20T00:44:13+02:00 DESKTOP-HPJNIBA kernel: misc dxg: dxgk: dxgkio_query_adapter_info: Ioctl failed: -2",
+    "2026-11-20T00:44:13+02:00 DESKTOP-HPJNIBA kernel: misc dxg: dxgk: dxgkio_query_adapter_info: Ioctl failed: -22",
+    "2026-11-20T00:44:13+02:00 DESKTOP-HPJNIBA kernel: misc dxg: dxgk: dxgkio_query_adapter_info: Ioctl failed: -22",
+    "2026-11-20T00:44:13+02:00 DESKTOP-HPJNIBA kernel: misc dxg: dxgk: dxgkio_query_adapter_info: Ioctl failed: -22",
+    "2026-11-20T00:44:13+02:00 DESKTOP-HPJNIBA kernel: misc dxg: dxgk: dxgkio_query_adapter_info: Ioctl failed: -2",
+    "2026-11-20T00:44:13+02:00 DESKTOP-HPJNIBA systemd-sysctl[69]: Couldn't write '1' to 'kernel/apparmor_restrict_unprivileged_userns', ignoring: No such file or directory",
+    "2026-11-20T00:44:14+02:00 DESKTOP-HPJNIBA (udev-worker)[129]: sdc: Process '/usr/bin/unshare -m /usr/bin/snap auto-import --mount=/dev/sdc' failed with exit code 1.",
+    "2026-11-20T00:44:14+02:00 DESKTOP-HPJNIBA (udev-worker)[135]: sda: Process '/usr/bin/unshare -m /usr/bin/snap auto-import --mount=/dev/sda' failed with exit code 1.",
+    "2026-11-20T00:44:14+02:00 DESKTOP-HPJNIBA (udev-worker)[121]: sdd: Process '/usr/bin/unshare -m /usr/bin/snap auto-import --mount=/dev/sdd' failed with exit code 1.",
+    "2026-11-20T00:44:14+02:00 DESKTOP-HPJNIBA (udev-worker)[127]: sdb: Process '/usr/bin/unshare -m /usr/bin/snap auto-import --mount=/dev/sdb' failed with exit code 1.",
+    "2026-11-20T00:44:18+02:00 DESKTOP-HPJNIBA (cron)[276]: cron.service: Referenced but unset environment variable evaluates to an empty string: EXTRA_OPTS",
+    "2026-11-20T00:44:18+02:00 DESKTOP-HPJNIBA systemd[1]: snapd.service: Got notification message from PID 317, but reception only permitted for main PID 283",
+    "2026-11-20T00:44:18+02:00 DESKTOP-HPJNIBA systemd[1]: snapd.service: Got notification message from PID 321, but reception only permitted for main PID 283",
+    "2026-11-20T00:44:18+02:00 DESKTOP-HPJNIBA systemd[1]: snapd.service: Got notification message from PID 333, but reception only permitted for main PID 283",
+    "2026-11-20T00:44:18+02:00 DESKTOP-HPJNIBA systemd[1]: snapd.service: Got notification message from PID 334, but reception only permitted for main PID 283",
+    "2026-11-20T00:44:19+02:00 DESKTOP-HPJNIBA systemd[1]: snapd.service: Got notification message from PID 383, but reception only permitted for main PID 283",
+    "2026-11-20T00:44:20+02:00 DESKTOP-HPJNIBA login[472]: PAM unable to dlopen(pam_lastlog.so): /usr/lib/security/pam_lastlog.so: cannot open shared object file: No such file or directory",
+    "2026-11-20T00:44:20+02:00 DESKTOP-HPJNIBA login[472]: PAM adding faulty module: pam_lastlog.so",
+    "2026-11-20T00:52:20+02:00 DESKTOP-HPJNIBA systemd[1]: Failed unmounting init.mount - /init."
+  ],
+  "service_info": {
+    "service": "nginx",
+    "status": "inactive",
+    "is_running": false
+  }
+}
+
+----------------------------------------------------------------------
+AI ANALYSIS REPORT
+----------------------------------------------------------------------
+Summary            : The nginx service is inactive and has been inactive for 3 consecutive cycles. The system is currently experiencing no critical issues with CPU, RAM, or disk usage, but there are ongoing PAM module issues affecting login functionality.
+Recommended Action : systemctl restart nginx; systemctl enable nginx; systemctl status nginx
+Model Name         : qwen2.5:3b
+Mode               : ollama
+Accuracy (%)       : 92.0
+Latency (ms)       : 26459.52
+======================================================================
