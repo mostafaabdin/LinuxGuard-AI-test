@@ -82,7 +82,7 @@ def _unsupported_qualifiers(text):
 
 
 _PROCESS_DENIAL_RES = (
-    re.compile(r"\b(?:there\s+(?:are|is)\s+)?no\s+(?:other\s+)?process(?:es)?\b", re.IGNORECASE),
+    re.compile(r"\b(?:there\s+(?:are|is)\s+)?no\s+(?:other\s+)?process(?:es)?\b(?!\s+(?:exceed|exceeds|is|was|has|above|over|with|using|running|consuming|matching))", re.IGNORECASE),
     re.compile(r"\bno\b[^.;]{0,50}\bprocess(?:es)?\s+(?:listed|provided|available|present|sampled|in\s+the\s+snapshot)\b", re.IGNORECASE),
     re.compile(r"\bprocess(?:es)?\s+(?:data|information|details|list|metrics)\b[^.;]{0,30}\b(?:not\s+(?:listed|provided|available|present|included)|empty|missing|absent)\b", re.IGNORECASE),
     re.compile(r"\bprocess\s+list\s+is\s+(?:empty|missing)\b", re.IGNORECASE),
